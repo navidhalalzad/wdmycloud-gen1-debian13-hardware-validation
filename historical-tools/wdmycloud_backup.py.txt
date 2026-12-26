@@ -1,0 +1,270 @@
+# HISTORICAL SOURCE — NOT A RUNNABLE OR RECOMMENDED BACKUP TOOL.
+# Device identity redacted; see README.md.
+#!/usr/bin/env python3
+"""
+WD My Cloud Gen 1 read-only backup helper for Windows.
+Requires PuTTY plink.exe and Windows Python 3.
+Backs up GPT headers, system partitions, boot files, and configuration.
+Does NOT back up /dev/sda4 (data) and does NOT write to the WD.
+"""
+
+import getpass
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOST = "192.0.2.20"  # documentation placeholder
+USER = "root"
+HOSTKEY = "REPLACE_WITH_VERIFIED_HOST_KEY"
+SECTOR_SIZE = 512
+TOTAL_SECTORS = 3907029168
+BACKUP_ROOT = Path.home() / "Desktop" / "WDMyCloud-Recovery"
+
+PARTITIONS = ["sda1", "sda2", "sda3", "sda5", "sda6", "sda7", "sda8"]
+GPT_RANGES = [
+    ("gpt-primary.bin", 0, 34),
+    ("gpt-backup.bin", 3907029135, 33),
+]
+
+def find_plink():
+    candidates = [
+        shutil.which("plink"),
+        r"C:\Program Files\PuTTY\plink.exe",
+        r"C:\Program Files (x86)\PuTTY\plink.exe",
+    ]
+    for item in candidates:
+        if item and Path(item).is_file():
+            return str(item)
+    raise RuntimeError("plink.exe not found. Install PuTTY or add plink.exe to PATH.")
+
+def run_text(plink, password, remote_command):
+    cmd = [
+        plink, "-batch", "-ssh", "-T",
+        "-hostkey", HOSTKEY,
+        "-pw", password,
+        f"{USER}@{HOST}", remote_command,
+    ]
+    result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if result.returncode != 0:
+        err = result.stderr.decode("utf-8", "replace").strip()
+        raise RuntimeError(f"Remote command failed ({result.returncode}): {err}")
+    return result.stdout.decode("utf-8", "replace").strip()
+
+def remote_sha256(plink, password, device_or_file):
+    output = run_text(plink, password, f"sha256sum {device_or_file}")
+    parts = output.split()
+    if not parts or len(parts[0]) != 64:
+        raise RuntimeError(f"Could not parse remote SHA256 for {device_or_file}: {output}")
+    return parts[0].lower()
+
+def stream_remote(plink, password, remote_command, destination):
+    cmd = [
+        plink, "-batch", "-ssh", "-T",
+        "-hostkey", HOSTKEY,
+        "-pw", password,
+        f"{USER}@{HOST}", remote_command,
+    ]
+    sha = hashlib.sha256()
+    total = 0
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with destination.open("wb") as out:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            while True:
+                chunk = proc.stdout.read(1024 * 1024)
+                if not chunk:
+                    break
+                out.write(chunk)
+                sha.update(chunk)
+                total += len(chunk)
+        except Exception:
+            proc.kill()
+            raise
+        stderr = proc.stderr.read().decode("utf-8", "replace").strip()
+        code = proc.wait()
+    if code != 0:
+        raise RuntimeError(f"Transfer failed for {destination.name}: {stderr}")
+    return total, sha.hexdigest()
+
+def write_text(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content + "\n", encoding="utf-8")
+
+def main():
+    plink = find_plink()
+    dirs = {
+        "disk": BACKUP_ROOT / "01-Disk-Images",
+        "boot": BACKUP_ROOT / "02-Bootloader",
+        "config": BACKUP_ROOT / "03-Configuration",
+        "checks": BACKUP_ROOT / "04-Checksums",
+    }
+    for folder in dirs.values():
+        folder.mkdir(parents=True, exist_ok=True)
+
+    print("WD My Cloud read-only backup")
+    print(f"Device: {USER}@{HOST}")
+    print(f"Destination: {BACKUP_ROOT}")
+    print("Excluded: /dev/sda4 (data partition)")
+    print("No write/format commands will be sent to the WD.")
+    print()
+    password = getpass.getpass("WD root password: ")
+
+    # Validate connectivity and model/disk geometry before reading images.
+    info = run_text(
+        plink, password,
+        "printf 'CMDLINE='; cat /proc/cmdline; "
+        "printf '\\nDISK_BYTES='; blockdev --getsize64 /dev/sda; "
+        "printf '\\nSECTOR_SIZE='; blockdev --getss /dev/sda; "
+        "printf '\\nPARTITIONS\\n'; parted -s /dev/sda unit s print"
+    )
+    print("\nDevice information:\n" + info)
+    if f"DISK_BYTES={TOTAL_SECTORS * SECTOR_SIZE}" not in info:
+        raise RuntimeError("Disk size differs from the expected 2TB disk. Stopping.")
+    if "Partition Table: gpt" not in info:
+        raise RuntimeError("GPT not confirmed. Stopping.")
+
+    manifest = {
+        "device": f"{USER}@{HOST}",
+        "backup_time_local": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "disk_bytes": TOTAL_SECTORS * SECTOR_SIZE,
+        "sector_size": SECTOR_SIZE,
+        "excluded": ["/dev/sda4"],
+        "items": [],
+        "notes": [
+            "Read-only backup; no disk writes were requested.",
+            "Barebox/SPI flash is not included because no MTD/SPI device was exposed by the running OS.",
+            "Partition images are raw, uncompressed images.",
+        ],
+    }
+    write_text(dirs["config"] / "device-inventory.txt", info)
+
+    # GPT sectors: verify the source hash against the downloaded binary.
+    for filename, start, count in GPT_RANGES:
+        remote_cmd = f"dd if=/dev/sda bs=512 skip={start} count={count} 2>/dev/null"
+        dest = dirs["disk"] / filename
+        size, local_hash = stream_remote(plink, password, remote_cmd, dest)
+        expected_size = count * SECTOR_SIZE
+        # Exact source-range hash is calculated independently on the WD.
+        remote_range_hash = run_text(
+            plink, password,
+            f"dd if=/dev/sda bs=512 skip={start} count={count} 2>/dev/null | sha256sum"
+        ).split()[0].lower()
+        if size != expected_size or local_hash != remote_range_hash:
+            raise RuntimeError(f"GPT verification failed: {filename}")
+        print(f"[OK] {filename}: {size} bytes SHA256={local_hash}")
+        manifest["items"].append({
+            "file": str(dest.relative_to(BACKUP_ROOT)),
+            "bytes": size,
+            "sha256": local_hash,
+            "source": f"/dev/sda sectors {start}..{start + count - 1}",
+            "verified_against_source": True,
+        })
+
+    # Raw system partitions. sda4 is deliberately excluded.
+    for part in PARTITIONS:
+        size_sectors = int(run_text(
+            plink, password, f"cat /sys/class/block/{part}/size"
+        ).strip())
+        expected_size = size_sectors * SECTOR_SIZE
+        device = f"/dev/{part}"
+        print(f"\nChecking source SHA256: {device} ({expected_size:,} bytes)")
+        source_hash = remote_sha256(plink, password, device)
+        dest = dirs["disk"] / f"{part}.img"
+        print(f"Transferring {part} ...")
+        local_size, local_hash = stream_remote(
+            plink, password, f"dd if={device} bs=1M 2>/dev/null", dest
+        )
+        if local_size != expected_size:
+            raise RuntimeError(
+                f"Size mismatch for {part}: got {local_size}, expected {expected_size}"
+            )
+        if local_hash != source_hash:
+            raise RuntimeError(f"SHA256 mismatch for {part}; keeping file for investigation.")
+        print(f"[OK] {part}: {local_size:,} bytes SHA256={local_hash}")
+        manifest["items"].append({
+            "file": str(dest.relative_to(BACKUP_ROOT)),
+            "bytes": local_size,
+            "sha256": local_hash,
+            "source": device,
+            "verified_against_source": True,
+        })
+
+    # Boot files: raw transfer and source/local SHA256 comparison.
+    for remote_file, local_name in [
+        ("/boot/uImage", "uImage"),
+        ("/boot/boot.env", "boot.env"),
+    ]:
+        source_hash = remote_sha256(plink, password, remote_file)
+        dest = dirs["boot"] / local_name
+        size, local_hash = stream_remote(
+            plink, password, f"cat {remote_file}", dest
+        )
+        if local_hash != source_hash:
+            raise RuntimeError(f"SHA256 mismatch for {remote_file}")
+        print(f"[OK] {remote_file}: {size:,} bytes SHA256={local_hash}")
+        manifest["items"].append({
+            "file": str(dest.relative_to(BACKUP_ROOT)),
+            "bytes": size,
+            "sha256": local_hash,
+            "source": remote_file,
+            "verified_against_source": True,
+        })
+
+    # Configuration archive; archive itself is hashed locally after transfer.
+    # Includes potentially sensitive configuration and credentials.
+    archive = dirs["config"] / "wd-etc-boot-usr-local-sbin.tar.gz"
+    print("\nChecking source hash for configuration archive ...")
+    tar_command = "tar -czf - /etc /boot /usr/local/sbin 2>/dev/null"
+    source_archive_hash = run_text(
+        plink, password, f"{tar_command} | sha256sum"
+    ).split()[0].lower()
+    print("Transferring configuration archive (/etc, /boot, /usr/local/sbin) ...")
+    size, local_hash = stream_remote(
+        plink, password, tar_command, archive,
+    )
+    if local_hash != source_archive_hash:
+        raise RuntimeError("Configuration archive SHA256 mismatch.")
+    print(f"[OK] configuration archive: {size:,} bytes SHA256={local_hash}")
+    manifest["items"].append({
+        "file": str(archive.relative_to(BACKUP_ROOT)),
+        "bytes": size,
+        "sha256": local_hash,
+        "source": "/etc /boot /usr/local/sbin (tar.gz stream)",
+        "verified_against_source": True,
+        "note": "Remote tar-stream SHA256 matched the downloaded archive.",
+    })
+
+    # Generate checksums and manifest.
+    manifest_path = dirs["checks"] / "backup-manifest.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+    checksum_lines = []
+    for item in manifest["items"]:
+        file_path = BACKUP_ROOT / item["file"]
+        if file_path.exists():
+            checksum_lines.append(f'{item["sha256"]}  {item["file"]}')
+    (dirs["checks"] / "SHA256SUMS.txt").write_text(
+        "\n".join(checksum_lines) + "\n", encoding="ascii"
+    )
+
+    print("\nBACKUP COMPLETED.")
+    print(f"Files: {len(manifest['items'])}")
+    print(f"Manifest: {manifest_path}")
+    print(f"Checksums: {dirs['checks'] / 'SHA256SUMS.txt'}")
+    print("\nImportant: keep this folder private; the configuration archive may contain secrets.")
+    print("Barebox/SPI flash was NOT backed up. Do not erase or repartition the WD yet.")
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\nInterrupted by user. Partial files may remain; do not treat them as verified.")
+        sys.exit(130)
+    except Exception as exc:
+        print(f"\nBACKUP STOPPED: {exc}", file=sys.stderr)
+        print("Previously completed files are retained. Review the error before rerunning.")
+        sys.exit(1)

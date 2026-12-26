@@ -1,0 +1,214 @@
+# HISTORICAL SOURCE — NOT A RUNNABLE OR RECOMMENDED BACKUP TOOL.
+# Device identity redacted; see README.md.
+#!/usr/bin/env python3
+# WD My Cloud read-only RAID/backup diagnostics
+# No disk writes, formatting, RAID changes, filesystem freeze, or reboot.
+# Requires PuTTY plink.exe. Password is prompted and is not saved.
+
+from __future__ import annotations
+
+import getpass
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+HOST = "192.0.2.20"  # documentation placeholder
+USER = "root"
+PLINK_CANDIDATES = [
+    Path(r"C:\Program Files\PuTTY\plink.exe"),
+    Path(r"C:\Program Files (x86)\PuTTY\plink.exe"),
+]
+OUT_DIR = Path(__file__).resolve().parent / "diagnostics"
+CHUNK = 4 * 1024 * 1024
+
+def find_plink() -> str:
+    for p in PLINK_CANDIDATES:
+        if p.exists():
+            return str(p)
+    found = shutil.which("plink")
+    if found:
+        return found
+    raise RuntimeError("plink.exe not found. Install PuTTY or add plink.exe to PATH.")
+
+def run_remote(plink: str, password: str, command: str, timeout: int = 900):
+    args = [
+        plink, "-ssh", "-T", "-batch", "-no-antispoof",
+        "-pw", password, f"{USER}@{HOST}", command
+    ]
+    p = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    if p.returncode != 0:
+        raise RuntimeError(
+            f"Remote command failed (exit {p.returncode}): {command}\n"
+            f"STDOUT:\n{p.stdout}\nSTDERR:\n{p.stderr}"
+        )
+    return p.stdout.strip()
+
+def local_sha256(path: Path):
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(CHUNK), b""):
+            h.update(block)
+    return h.hexdigest()
+
+def collect(plink, password, report):
+    commands = {
+        "identity_and_os": "date; uname -a; cat /etc/version; cat /proc/cmdline",
+        "disk_layout": "blockdev --getsize64 /dev/sda; blockdev --getss /dev/sda; parted -s /dev/sda unit s print; cat /proc/partitions",
+        "raid_status": "cat /proc/mdstat; mdadm --detail /dev/md0; mdadm --detail --scan",
+        "mounts": "cat /proc/mounts; mount; df -h",
+        "filesystem": "dumpe2fs -h /dev/md0 2>/dev/null | head -45",
+        "processes": "ps",
+        "diskstats": "cat /proc/diskstats",
+        "kernel_recent": "dmesg | tail -100",
+        "raid_metadata": "mdadm --examine /dev/sda1; mdadm --examine /dev/sda2",
+        "device_sizes": "for p in /dev/sda1 /dev/sda2 /dev/md0 /dev/sda5 /dev/sda6 /dev/sda7 /dev/sda8; do echo ==== $p; blockdev --getsize64 $p 2>&1; done",
+    }
+    for name, cmd in commands.items():
+        print(f"[INFO] Collecting {name} ...", flush=True)
+        try:
+            report["sections"][name] = run_remote(plink, password, cmd, timeout=180)
+        except Exception as e:
+            report["sections"][name] = f"COLLECTION ERROR: {e}"
+            report["warnings"].append(f"Could not collect {name}: {e}")
+
+def remote_hash(plink, password, device):
+    output = run_remote(plink, password, f"sha256sum {device}", timeout=1800)
+    parts = output.split()
+    if not parts or len(parts[0]) != 64:
+        raise RuntimeError(f"Unexpected sha256sum output for {device}: {output}")
+    return parts[0].lower(), output
+
+def remote_size(plink, password, device):
+    return int(run_remote(plink, password, f"blockdev --getsize64 {device}", timeout=60).strip())
+
+def main():
+    print("=" * 72)
+    print("WD MY CLOUD - READ-ONLY RAID / BACKUP DIAGNOSTIC")
+    print("=" * 72)
+    print("This tool DOES NOT modify the NAS or its disks.")
+    print("It will read device metadata and calculate hashes twice.")
+    print("Hashing 2 GB devices can take several minutes per pass.\n")
+
+    plink = find_plink()
+    password = getpass.getpass("WD root password (not saved): ")
+    out_dir = OUT_DIR
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    report_path = out_dir / f"wdmycloud-diagnostic-{stamp}.json"
+    text_path = out_dir / f"wdmycloud-diagnostic-{stamp}.txt"
+
+    report = {
+        "created_local": datetime.now().astimezone().isoformat(),
+        "target": f"{USER}@{HOST}",
+        "purpose": "Read-only diagnosis of changing hashes during live RAID1 backup",
+        "sections": {},
+        "device_checks": {},
+        "warnings": [],
+        "conclusion": [],
+    }
+
+    print("\n[1/3] Checking SSH and collecting system state ...", flush=True)
+    report["sections"]["ssh_test"] = run_remote(
+        plink, password, "echo SSH_OK; uname -a; cat /etc/version", timeout=60
+    )
+    collect(plink, password, report)
+
+    print("\n[2/3] Measuring device hashes twice ...", flush=True)
+    devices = ["/dev/md0", "/dev/sda1", "/dev/sda2"]
+    for dev in devices:
+        print(f"\n[HASH] {dev}: reading size and first SHA256", flush=True)
+        item = {}
+        try:
+            item["size_bytes"] = remote_size(plink, password, dev)
+            item["hash_pass_1"], item["raw_pass_1"] = remote_hash(plink, password, dev)
+            print(f"       size: {item['size_bytes']:,} bytes", flush=True)
+            print(f"       pass 1: {item['hash_pass_1']}", flush=True)
+            print("       waiting 30 seconds; no writes are performed ...", flush=True)
+            time.sleep(30)
+            item["hash_pass_2"], item["raw_pass_2"] = remote_hash(plink, password, dev)
+            print(f"       pass 2: {item['hash_pass_2']}", flush=True)
+            item["stable_across_passes"] = item["hash_pass_1"] == item["hash_pass_2"]
+            if not item["stable_across_passes"]:
+                report["warnings"].append(
+                    f"{dev} changed between two source hash passes; do not certify a live image."
+                )
+            else:
+                print("       STABLE across both source reads", flush=True)
+        except Exception as e:
+            item["error"] = str(e)
+            report["warnings"].append(f"Hash check failed for {dev}: {e}")
+        report["device_checks"][dev] = item
+
+    print("\n[3/3] Collecting final RAID and disk state ...", flush=True)
+    try:
+        report["sections"]["final_mdstat"] = run_remote(
+            plink, password, "cat /proc/mdstat; mdadm --detail /dev/md0; cat /proc/diskstats",
+            timeout=180
+        )
+    except Exception as e:
+        report["warnings"].append(f"Final state collection failed: {e}")
+
+    md = report["device_checks"].get("/dev/md0", {})
+    p1 = report["device_checks"].get("/dev/sda1", {})
+    p2 = report["device_checks"].get("/dev/sda2", {})
+
+    if md.get("stable_across_passes") and p1.get("stable_across_passes") and p2.get("stable_across_passes"):
+        report["conclusion"].append(
+            "All three source devices produced repeatable hashes over the diagnostic interval. "
+            "This is useful evidence but does NOT prove a crash-consistent snapshot."
+        )
+    else:
+        report["conclusion"].append(
+            "At least one source device changed during repeated reads. A live raw-device "
+            "backup cannot be reliably certified while the source is changing."
+        )
+
+    report["conclusion"].append(
+        "The earlier sda1 mismatch is consistent with a live, changing RAID/filesystem source. "
+        "Do not keep retrying the same live transfer. The reliable method is to shut down the "
+        "NAS cleanly and image the disk while it is offline, or use a properly supported "
+        "snapshot mechanism. Do not run mdadm --stop, --zero-superblock, mkfs, fsck -y, "
+        "blockdev --setrw/--setro, or write dd commands on this live NAS."
+    )
+
+    report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    lines = [
+        "WD MY CLOUD READ-ONLY DIAGNOSTIC",
+        f"Created: {report['created_local']}",
+        f"Target: {report['target']}",
+        "",
+        "DEVICE HASH RESULTS:",
+    ]
+    for dev, item in report["device_checks"].items():
+        lines.append(f"\n{dev}")
+        lines.append(f"  size: {item.get('size_bytes', 'ERROR')}")
+        lines.append(f"  pass 1: {item.get('hash_pass_1', item.get('error', 'N/A'))}")
+        lines.append(f"  pass 2: {item.get('hash_pass_2', 'N/A')}")
+        lines.append(f"  stable: {item.get('stable_across_passes', 'UNKNOWN')}")
+    lines += ["", "WARNINGS:"] + [f"- {w}" for w in report["warnings"]]
+    lines += ["", "CONCLUSION:"] + [f"- {c}" for c in report["conclusion"]]
+    lines += ["", "FULL REMOTE OUTPUT:", json.dumps(report["sections"], indent=2, ensure_ascii=False)]
+    text_path.write_text("\n".join(lines), encoding="utf-8")
+
+    print("\n" + "=" * 72)
+    print("DIAGNOSTICS FINISHED")
+    print(f"JSON report: {report_path}")
+    print(f"Text report: {text_path}")
+    print("=" * 72)
+    print("Send BOTH report files. No backup was started and no NAS data was changed.")
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\nCancelled by user. No remote changes were made.")
+        sys.exit(130)
+    except Exception as exc:
+        print(f"\nFATAL: {exc}", file=sys.stderr)
+        print("No remote changes were made.", file=sys.stderr)
+        sys.exit(1)

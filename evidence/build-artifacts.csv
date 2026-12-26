@@ -1,0 +1,14 @@
+artifact,bytes,role
+uImage,5832070,kernel
+installer.uRamdisk,1687862,installer
+boot-install.scr,1048576,temporary boot script
+boot.scr,1048576,final boot script
+rootfs.img.xz,102946356,compressed rootfs
+rootfs.img,2047803392,uncompressed rootfs size
+recovery,7568774,RAM recovery kernel
+startup.sh,340,TFTP boot script
+modules.tar.xz,5187932,kernel modules
+kernel.release,8,kernel version
+install.sh,3162,installer orchestrator
+recover.sh,1417,upstream recovery host script
+SHA256SUMS,629,release payload manifest

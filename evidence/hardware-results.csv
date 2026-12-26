@@ -1,0 +1,21 @@
+test,result,unit,status
+CPU cores,2,cores,observed
+RAM usable,227,MiB,observed
+RAM used idle,59,MiB,snapshot
+RAM available idle,167,MiB,snapshot
+Ethernet link,1000,Mbit/s,observed
+USB negotiated link,5000,Mbit/s,observed
+USB raw read,55.1,MB/s,observed
+USB raw read size,512,MiB,observed
+USB read elapsed,9.74455,s,observed
+data used before migration,856,GiB,observed
+data used after migration,856,GiB,observed
+failed units after repair,0,count,observed
+SSH,active,,verified login
+SMB,active,,verified authentication
+rsync,active,,verified banner
+chrony,active,,not synchronized
+NTFS,read only,,verified mount
+exFAT,module loaded,,mount untested
+RGB group,7,combinations,physical visual unconfirmed
+watchdog,device present,,not activated
