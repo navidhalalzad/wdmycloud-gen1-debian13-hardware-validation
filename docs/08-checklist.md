@@ -31,7 +31,8 @@
 - [ ] Real exFAT mount, USB write tests on disposable media, LED visual confirmation.
 - [ ] Reset button semantics/watchdog tests only with a controlled plan (avoid factory reset).
 - [ ] Sustained CPU/memory, network transfer, SMB and rsync backup/restore, data integrity and thermal/stability tests.
-- [ ] Dedicated NAS-OS panel (not yet implemented); existing status page is upstream.
+- [x] Deploy Rynas 0.9.111 ARMv7 management stack to the reference NAS; start rynasd and rynas-web; confirm authenticated HTTPS dashboard access. See [11 — Rynas panel validation](11-rynas-panel-validation.md).
+- [ ] Validate individual dashboard pages, authenticated API functions, background workers, resource usage and long-duration stability.
 - [ ] Public repository author/license selection, review and publication; submit SSH patch upstream.
 - [ ] Audit licensing and corresponding-source availability before publishing any firmware binaries.
 - [ ] Experimental kernel 7.4 validation (not required for this report).

@@ -1,5 +1,9 @@
 # WD My Cloud Gen 1 — Debian 13 hardware validation
 
+> [!NOTE]
+> **Rynas integration milestone:** Rynas 0.9.111 has been built for ARMv7 hard-float and its daemon and web service have been started on this reference NAS. An authenticated HTTPS dashboard session was confirmed. Comprehensive feature and resource validation remains in progress; see [11 — Rynas panel validation](docs/11-rynas-panel-validation.md).
+
+
 **Independent deployment, recovery and hardware-validation report** | 20–26 December 2026
 
 **Project author and hardware validation:** [navidhalalzad](https://github.com/navidhalalzad)
@@ -20,7 +24,7 @@ This is **not a new kernel port** or a claim that we invented Debian on WD My Cl
 | System array | md0, RAID1 across two partitions on one physical disk, [UU] |
 | Boot from disk | Successful |
 | SSH | Failed first boot; diagnosed and fixed; login confirmed |
-| Services | SSH, Samba, rsync, chrony, nftables, SMART and status panel active; no failed systemd units |
+| Services | SSH, Samba, rsync, chrony, nftables, SMART and status page active; no failed systemd units |\n| Rynas panel | Rynas 0.9.111 armhf package installed; daemon and web service running; authenticated HTTPS dashboard confirmed |
 | Network | 1 Gbit/s full duplex; zero RX/TX errors in sampled counters |
 | USB | USB 3.0 at 5 Gbit/s negotiated; sequential raw read 55.1 MB/s |
 | NTFS | Explicit ntfs3 read-only mount succeeded |
