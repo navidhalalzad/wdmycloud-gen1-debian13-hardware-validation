@@ -10,10 +10,10 @@ Deployment used the internal HDD still installed in the NAS, via its stock SSH s
 - Prepare the recovery path before flash.
 - On the stock server, SSH initially needed the legacy ssh-rsa host-key algorithm. Apply this exception only to the specific known device and confirm its host key; never disable host verification globally.
 
-Windows OpenSSH scp supported legacy SCP mode (`-O`). An example uses a private direct-link address reserved for your own lab, not a shared LAN:
+Windows OpenSSH scp supported legacy SCP mode (`-O`). Use placeholders for the dedicated recovery link; the original lab addresses are intentionally omitted from this public report:
 
 ```powershell
-$Nas = "192.168.50.20"
+$Nas = "<NAS_IPV4>"
 $Release = "C:\path\to\Debian13"
 ssh -o HostKeyAlgorithms=+ssh-rsa root@$Nas "mkdir -p /DataVolume/wdmycloud-release"
 scp -O -o HostKeyAlgorithms=+ssh-rsa -r "$Release\*" "root@${Nas}:/DataVolume/wdmycloud-release/"
