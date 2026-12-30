@@ -24,7 +24,8 @@ This is **not a new kernel port** or a claim that we invented Debian on WD My Cl
 | System array | md0, RAID1 across two partitions on one physical disk, [UU] |
 | Boot from disk | Successful |
 | SSH | Failed first boot; diagnosed and fixed; login confirmed |
-| Services | SSH, Samba, rsync, chrony, nftables, SMART and status page active; no failed systemd units |\n| Rynas panel | Rynas 0.9.111 armhf package installed; daemon and web service running; authenticated HTTPS dashboard confirmed |
+| Services | SSH, Samba, rsync, chrony, nftables, SMART and status page active; no failed systemd units |
+| Rynas panel | Rynas 0.9.111 armhf package installed; daemon and web service running; authenticated HTTPS dashboard confirmed |
 | Network | 1 Gbit/s full duplex; zero RX/TX errors in sampled counters |
 | USB | USB 3.0 at 5 Gbit/s negotiated; sequential raw read 55.1 MB/s |
 | NTFS | Explicit ntfs3 read-only mount succeeded |
