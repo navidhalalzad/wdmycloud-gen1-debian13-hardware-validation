@@ -39,6 +39,10 @@ md0 : active raid1 sda2[1] sda1[0]
 
 The internal WD Red disk is old; retain independent backup copies. Do not use this one disk as the only archive of important data. The array's two members are on the same disk.
 
+## Rynas management panel (2026-12-29)
+
+The Rynas 0.9.111 ARMv7 hard-float management stack was subsequently deployed to this Debian reference system. The `rynasd` and `rynas-web` services started, HTTPS access on port 8443 succeeded, authentication succeeded and the dashboard loaded. This is application-level deployment evidence and is documented separately in [11 — Rynas panel validation](11-rynas-panel-validation.md). It does not imply that every Rynas feature, worker or optional application has been validated on this device.
+
 ## USB filesystem lesson
 
 USB storage was recognized as a removable device and enumerated as a 28.7 GiB disk with one NTFS partition. Generic mount tried the `ntfs` name and failed, but the kernel provided `ntfs3.ko`. Explicit read-only mount succeeded:
