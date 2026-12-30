@@ -1,5 +1,9 @@
 # WD My Cloud Gen 1 — Debian 13 hardware validation
 
+> [!NOTE]
+> **Rynas integration milestone:** Rynas 0.9.111 has been built for ARMv7 hard-float and its daemon and web service have been started on this reference NAS. An authenticated HTTPS dashboard session was confirmed. Comprehensive feature and resource validation remains in progress; see [11 — Rynas panel validation](docs/11-rynas-panel-validation.md).
+
+
 **Independent deployment, recovery and hardware-validation report** | 20–26 December 2026
 
 **Project author and hardware validation:** [navidhalalzad](https://github.com/navidhalalzad)
