@@ -37,6 +37,27 @@ The following initial checks were reported successful on the NAS:
 
 The public report intentionally omits the private IP address, account names, passwords, certificates, host keys and other local network identifiers.
 
+## Installed Package and Live Executable Fingerprints
+
+The NAS package database reported:
+
+```text
+rynas 0.9.111-1 armhf
+```
+
+Both running executables were owned by this package:
+
+| Component | PID at observation | Executable | SHA-256 of live `/proc/<pid>/exe` |
+|---|---:|---|---|
+| `rynasd` | 280 | `/usr/libexec/rynas/rynasd` | `709c4217a4aab9194f650a465f20913a875b2b9ed17947b05768ab0e0f6e825f` |
+| `rynas-web` | 370 | `/usr/libexec/rynas/rynas-web` | `dc896e02b889f94d687a4a0366cedcac10f624e890a24d01cb0f4e0cd1e3dce2` |
+
+The web service command line included TLS listening on `[::]:8443`, static UI assets at `/usr/share/rynas/ui`, and the daemon socket `/run/rynas/rynasd.sock`.
+
+The NAS did not have `readelf` installed during this inspection, so ELF header and ARM attribute details were not independently read from the installed files. The Debian package database's `armhf` architecture is recorded separately.
+
+These hashes identify the exact live executable bytes observed at the time of inspection. They do not independently prove a source-commit-to-binary mapping. See the [Rynas build and packaging record](https://github.com/navidhalalzad/rynas-legacy/blob/legacy/armv7-foundation/docs/armv7/build-and-packaging.md) and [deployed binary fingerprint manifest](https://github.com/navidhalalzad/rynas-legacy/blob/legacy/armv7-foundation/docs/armv7/deployed-binary-fingerprints.md).
+
 ## What This Demonstrates
 
 The result demonstrates that the ARMv7-built daemon and web service can be deployed and started on the reference Debian system, and that an authenticated browser session can reach the dashboard.
