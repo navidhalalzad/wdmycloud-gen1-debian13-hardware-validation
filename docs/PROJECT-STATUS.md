@@ -36,7 +36,7 @@ See [11 — Rynas panel validation](11-rynas-panel-validation.md). The Rynas res
 - Safe SPI read-only backup and verification, if technically accessible.
 - Actual boot/restore verification of the private rescue ISO and full OEM rollback.
 - Rebuild and fresh-image validation of the SSH host-key ordering fix.
-- Replace credentials on any test image/device and complete firmware security review.
+- Run a clean firmware build with unique root/Samba credentials, inspect the generated image and validate first boot/credential rotation on a separate test target. The shared-default credential fix has been merged; full image validation remains pending.
 - Complete NTP, exFAT, USB write-on-disposable-media and peripheral tests.
 - Run sustained CPU/memory, network transfer, SMB and rsync backup/restore, data-integrity and thermal/stability tests.
 - Validate individual Rynas dashboard pages, authenticated APIs, workers and resource use.
