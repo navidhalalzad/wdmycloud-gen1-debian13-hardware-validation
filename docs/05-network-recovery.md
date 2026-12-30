@@ -4,7 +4,7 @@
 
 The normal Ubuntu VM was unavailable. We used Windows PowerShell, Python venv, Npcap, Scapy and Tftpd64. The NAS was on a dedicated Ethernet link. No public router, port-forward, or shared DHCP segment should be used: the rescue image offers unauthenticated root access, and a DHCP response on the wrong network can disrupt other systems.
 
-Example addresses: Windows 192.168.50.50/24, NAS 192.168.50.20. Substitute your own isolated test subnet and privately verified device MAC. The interface name in the lab was Ethernet 4; never reuse an interface index without checking it.
+The original lab used a dedicated direct Ethernet link between the Windows host and NAS. Exact IPv4 addresses, MAC address and local adapter identifiers are intentionally omitted. Substitute placeholders only after verifying the isolated test subnet, device MAC and adapter on the machine performing recovery.
 
 ```powershell
 python -m venv venv
@@ -19,7 +19,7 @@ Install Npcap from its official distribution if Scapy reports no layer-2 packet 
 
 Barebox recognizes a targeted Ethernet frame with IP broadcast destination, ICMP echo request and payload `WD-ICMP-BEACON` during its early boot window. It then requests network configuration via DHCP and fetches `startup.sh`, which loads `recovery` over TFTP.
 
-Set Tftpd64's TFTP root to a folder containing exactly the upstream release's `startup.sh` (340 bytes) and `recovery` (7,568,774 bytes). Bind TFTP to the dedicated adapter's address. Disable its DHCP service if using our Scapy responder. Do not expose TFTP or its write options beyond the isolated link. The local TFTP read test returned the complete startup script; a test on the local host alone does not establish that the NAS can reach it.
+Set Tftpd64's TFTP root to a folder containing exactly the upstream release's `startup.sh` (340 bytes) and `recovery` (7,568,774 bytes). Bind TFTP to the dedicated adapter's verified address. Disable its DHCP service if using our Scapy responder. Do not expose TFTP or its write options beyond the isolated link. The local TFTP read test returned the complete startup script; a test on the local host alone does not establish that the NAS can reach it.
 
 ## Failure analysis
 
